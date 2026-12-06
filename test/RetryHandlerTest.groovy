@@ -6,6 +6,7 @@
  * Run with: groovy test/RetryHandlerTest.groovy
  */
 
+import groovy.transform.Field
 import org.jenkinsci.lib.RetryConfig
 import org.jenkinsci.lib.RetryHandler
 import org.jenkinsci.lib.RetryExhaustedException
@@ -26,8 +27,8 @@ class MockScript implements Serializable {
     }
 }
 
-int testsPassed = 0
-int testsFailed = 0
+@Field int testsPassed = 0
+@Field int testsFailed = 0
 
 void assertEqual(def expected, def actual, String testName) {
     if (expected == actual) {

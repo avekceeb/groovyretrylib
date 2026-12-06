@@ -4,10 +4,11 @@
  * Run with: groovy test/RetryConfigTest.groovy
  */
 
+import groovy.transform.Field
 import org.jenkinsci.lib.RetryConfig
 
-int testsPassed = 0
-int testsFailed = 0
+@Field int testsPassed = 0
+@Field int testsFailed = 0
 
 void assertEqual(def expected, def actual, String testName) {
     if (expected == actual) {
