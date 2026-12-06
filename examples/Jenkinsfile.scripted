@@ -1,0 +1,71 @@
+// Scripted pipeline example with the retry library
+// Demonstrates more advanced patterns in scripted pipeline
+
+@Library('jenkins-retry-lib') _
+
+node {
+    def utils = load 'vars/retryWithBackoff.groovy'
+
+    stage('Setup') {
+        checkout scm
+    }
+
+    stage('Build & Deploy') {
+        // Example: Retry a complex multi-step operation
+        retryWithBackoff(
+            maxRetries: 3,
+            initialDelay: 5000,
+            backoffMultiplier: 2.0,
+            jitter: true,
+            onRetry: { attempt, exception, delay ->
+                echo """
+                    ╔══════════════════════════════════════╗
+                    ║  RETRY ${attempt}/3                      ║
+                    ║  Error: ${exception.message.take(50)}
+                    ║  Next retry in: ${delay}ms
+                    ╚══════════════════════════════════════╝
+                """.stripIndent()
+            }
+        ) {
+            sh '''
+                set -e
+                echo "Building application..."
+                make build
+                echo "Running pre-deploy checks..."
+                make pre-deploy
+                echo "Deploying..."
+                make deploy
+            '''
+        }
+    }
+
+    stage('Wait for Rollout') {
+        // Wait for Kubernetes deployment to complete
+        retryUntil(maxRetries: 60, initialDelay: 5000, backoffMultiplier: 1.0) {
+            def status = sh(
+                script: 'kubectl rollout status deployment/myapp --timeout=5s && echo "ready" || echo "pending"',
+                returnStdout: true
+            ).trim()
+            echo "Rollout status: ${status}"
+            return status == 'ready'
+        }
+    }
+
+    stage('Post-Deploy Verification') {
+        // Run verification with conditional retry
+        retryWithCondition(
+            maxRetries: 5,
+            initialDelay: 10000,
+            condition: { e ->
+                // Only retry on network-related issues
+                !(e instanceof AssertionError) // Don't retry assertion failures
+            }
+        ) {
+            sh '''
+                # Run smoke tests
+                curl -sf https://myapp.example.com/health | jq -e '.status == "healthy"'
+                curl -sf https://myapp.example.com/api/v1/version | jq -e '.version != null'
+            '''
+        }
+    }
+}

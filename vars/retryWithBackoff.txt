@@ -1,0 +1,74 @@
+# Retry with Backoff
+
+Retries a closure with configurable exponential backoff strategy.
+
+## Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `maxRetries` | Integer | 3 | Number of retry attempts (not counting initial attempt) |
+| `initialDelay` | Long | 1000 | Initial delay in milliseconds before first retry |
+| `maxDelay` | Long | 60000 | Maximum delay cap in milliseconds |
+| `backoffMultiplier` | Double | 2.0 | Multiplier for exponential backoff |
+| `useExponentialBackoff` | Boolean | true | Use exponential backoff (true) or fixed delay (false) |
+| `retryOnExceptions` | List | [] | Only retry on these exception types (empty = all) |
+| `failMessage` | String | 'All retry attempts exhausted' | Custom failure message |
+| `successMessage` | String | null | Custom success message |
+| `onRetry` | Closure | null | Callback before each retry: `(attempt, exception, delay) -> {}` |
+| `jitter` | Boolean | false | Add random jitter to prevent thundering herd |
+
+## Examples
+
+### Basic usage
+```groovy
+retryWithBackoff(maxRetries: 5) {
+    sh 'curl -f https://api.example.com/deploy'
+}
+```
+
+### With exponential backoff and jitter
+```groovy
+retryWithBackoff(
+    maxRetries: 5,
+    initialDelay: 1000,
+    maxDelay: 30000,
+    backoffMultiplier: 2.0,
+    jitter: true
+) {
+    sh 'make deploy'
+}
+```
+
+### Retry only on specific exceptions
+```groovy
+retryWithBackoff(
+    maxRetries: 3,
+    retryOnExceptions: [java.net.SocketTimeoutException, java.net.ConnectException]
+) {
+    sh 'curl --connect-timeout 5 https://api.example.com'
+}
+```
+
+### With retry callback
+```groovy
+retryWithBackoff(
+    maxRetries: 3,
+    onRetry: { attempt, exception, delay ->
+        echo "Retrying after failure (attempt ${attempt}): ${exception.message}"
+        echo "Next retry in ${delay}ms"
+    }
+) {
+    httpRequest url: 'https://api.example.com/health'
+}
+```
+
+### Fixed delay (no exponential backoff)
+```groovy
+retryWithBackoff(
+    maxRetries: 10,
+    useExponentialBackoff: false,
+    initialDelay: 5000
+) {
+    sh 'kubectl rollout status deployment/my-app'
+}
+```

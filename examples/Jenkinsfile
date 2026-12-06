@@ -1,0 +1,121 @@
+// Example Jenkinsfile demonstrating the retry library
+// This file shows various usage patterns
+
+@Library('jenkins-retry-lib') _
+
+pipeline {
+    agent any
+
+    environment {
+        API_URL = 'https://api.example.com'
+        DEPLOY_TIMEOUT = '300'
+    }
+
+    stages {
+        stage('Install Dependencies') {
+            steps {
+                // Simple retry - just retry N times
+                simpleRetry(3) {
+                    sh 'npm ci'
+                }
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                // Retry with backoff for flaky tests
+                retryWithBackoff(
+                    maxRetries: 2,
+                    initialDelay: 5000,
+                    backoffMultiplier: 2.0,
+                    onRetry: { attempt, exception, delay ->
+                        echo "Test run ${attempt} failed: ${exception.message}. Retrying in ${delay}ms..."
+                    }
+                ) {
+                    sh 'npm test'
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                retryWithBackoff(maxRetries: 3, initialDelay: 10000) {
+                    sh 'docker build -t myapp:${BUILD_NUMBER} .'
+                }
+            }
+        }
+
+        stage('Push to Registry') {
+            steps {
+                // HTTP-specific retry for registry push
+                retryHttp(maxRetries: 5, initialDelay: 5000) {
+                    sh 'docker push myapp:${BUILD_NUMBER}'
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                // Retry deployment with notifications
+                retryWithNotify(
+                    maxRetries: 3,
+                    initialDelay: 15000,
+                    backoffMultiplier: 2.0,
+                    onFailure: { msg ->
+                        // slackSend(channel: '#deployments', color: 'danger', message: msg)
+                        echo "NOTIFICATION (failure): ${msg}"
+                    },
+                    onSuccess: { msg ->
+                        // slackSend(channel: '#deployments', color: 'good', message: msg)
+                        echo "NOTIFICATION (success): ${msg}"
+                    }
+                ) {
+                    sh './deploy.sh'
+                }
+            }
+        }
+
+        stage('Verify Deployment') {
+            steps {
+                // Wait for service to be healthy
+                retryUntil(maxRetries: 30, initialDelay: 10000, backoffMultiplier: 1.2) {
+                    def status = sh(
+                        script: "curl -s -o /dev/null -w '%{http_code}' ${API_URL}/health",
+                        returnStdout: true
+                    ).trim()
+                    echo "Health check status: ${status}"
+                    return status == '200'
+                }
+            }
+        }
+
+        stage('Smoke Tests') {
+            steps {
+                // Only retry on specific error conditions
+                retryWithCondition(
+                    maxRetries: 5,
+                    initialDelay: 3000,
+                    condition: { exception ->
+                        // Only retry on transient/network errors
+                        def msg = exception.message ?: ''
+                        return msg.contains('timeout') ||
+                               msg.contains('connection refused') ||
+                               msg.contains('503') ||
+                               msg.contains('502')
+                    }
+                ) {
+                    sh './run-smoke-tests.sh'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline completed successfully!'
+        }
+        failure {
+            echo 'Pipeline failed after all retries.'
+        }
+    }
+}

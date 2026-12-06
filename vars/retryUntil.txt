@@ -1,0 +1,30 @@
+# Retry Until
+
+Retries a closure until it returns a truthy value or max retries are exhausted.
+
+## Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `maxRetries` | Integer | 5 | Maximum retry attempts |
+| `initialDelay` | Long | 1000 | Initial delay in ms |
+| `backoffMultiplier` | Double | 1.5 | Backoff multiplier |
+| `maxDelay` | Long | 30000 | Maximum delay cap in ms |
+
+## Examples
+
+```groovy
+// Wait for a service to become healthy
+retryUntil(maxRetries: 10, initialDelay: 5000) {
+    def status = sh(
+        script: 'curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/health',
+        returnStdout: true
+    ).trim()
+    return status == '200'
+}
+
+// Wait for a file to appear
+retryUntil(maxRetries: 20, initialDelay: 1000) {
+    return fileExists('/tmp/build-complete.flag')
+}
+```
