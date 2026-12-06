@@ -1,0 +1,23 @@
+# Simple Retry
+
+A simplified retry function with minimal configuration.
+
+## Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `maxRetries` | Integer | 3 | Number of retry attempts |
+
+## Examples
+
+```groovy
+// Retry 5 times with default settings
+simpleRetry(5) {
+    sh 'make deploy'
+}
+
+// Default 3 retries
+simpleRetry {
+    sh 'npm test'
+}
+```

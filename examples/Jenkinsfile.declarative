@@ -1,0 +1,125 @@
+// Declarative pipeline example with the retry library
+// Demonstrates usage within a declarative pipeline context
+
+@Library('jenkins-retry-lib') _
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml '''
+                apiVersion: v1
+                kind: Pod
+                spec:
+                  containers:
+                  - name: builder
+                    image: node:18-alpine
+                    command: ['sleep', 'infinity']
+            '''
+        }
+    }
+
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+        timestamps()
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Install') {
+            steps {
+                container('builder') {
+                    retryWithBackoff(
+                        maxRetries: 3,
+                        initialDelay: 5000,
+                        jitter: true,
+                        onRetry: { attempt, ex, delay ->
+                            echo "npm install failed (attempt ${attempt}): ${ex.message}"
+                        }
+                    ) {
+                        sh 'npm ci --prefer-offline'
+                    }
+                }
+            }
+        }
+
+        stage('Lint') {
+            steps {
+                container('builder') {
+                    sh 'npm run lint'
+                }
+            }
+        }
+
+        stage('Test') {
+            parallel {
+                stage('Unit Tests') {
+                    steps {
+                        container('builder') {
+                            retryWithBackoff(maxRetries: 2, initialDelay: 3000) {
+                                sh 'npm run test:unit'
+                            }
+                        }
+                    }
+                }
+                stage('Integration Tests') {
+                    steps {
+                        container('builder') {
+                            retryWithBackoff(maxRetries: 2, initialDelay: 5000) {
+                                sh 'npm run test:integration'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Build') {
+            steps {
+                container('builder') {
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Deploy to Staging') {
+            when {
+                branch 'main'
+            }
+            steps {
+                container('builder') {
+                    retryWithNotify(
+                        maxRetries: 3,
+                        initialDelay: 10000,
+                        backoffMultiplier: 2.0,
+                        maxDelay: 60000,
+                        onFailure: { msg -> echo "STAGING DEPLOY FAILED: ${msg}" },
+                        onSuccess: { msg -> echo "STAGING DEPLOY OK: ${msg}" }
+                    ) {
+                        sh './scripts/deploy-staging.sh'
+                    }
+                }
+            }
+        }
+
+        stage('Verify Staging') {
+            when {
+                branch 'main'
+            }
+            steps {
+                retryUntil(maxRetries: 20, initialDelay: 5000) {
+                    def healthy = sh(
+                        script: "curl -sf ${STAGING_URL}/health || echo 'unhealthy'",
+                        returnStdout: true
+                    ).trim()
+                    echo "Staging health: ${healthy}"
+                    return healthy != 'unhealthy'
+                }
+            }
+        }
+    }
+}

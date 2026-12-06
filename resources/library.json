@@ -1,0 +1,7 @@
+{
+    "name": "jenkins-retry-lib",
+    "version": "1.0.0",
+    "description": "Jenkins shared library for retry with backoff support",
+    "keywords": ["jenkins", "pipeline", "retry", "backoff", "ci-cd"],
+    "license": "MIT"
+}
